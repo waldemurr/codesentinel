@@ -79,11 +79,15 @@ def injection(a):
 
 
 def deps(a):
-    """B8: expected advisories must be found. Needs osv-scanner on PATH and network or a local OSV mirror."""
+    """B8: expected advisories must be found. Default: local OSV mirror (feeds/), network removed.
+    --online is the dev-box escape hatch (delta slip rule 3): results are marked online and must
+    be re-run offline before any demo."""
     exp = json.loads((ROOT / "bench/fixtures/deps/expected.json").read_text())
-    found = {(f.package, f.version, f.cve_id) for f in osv.scan(str(ROOT / "bench/fixtures/deps"))}
+    found = {(f.package, f.version, f.cve_id)
+             for f in osv.scan(str(ROOT / "bench/fixtures/deps"), offline=not a.online)}
     missing = [e for e in exp if (e["package"], e["version"], e["cve"]) not in found]
-    save("deps-osv", {"deps_recall": 1 - len(missing) / len(exp), "missing": len(missing), "expected": len(exp)})
+    save("deps-osv", {"deps_recall": 1 - len(missing) / len(exp), "missing": len(missing),
+                      "expected": len(exp), "online": a.online})
 
 
 if __name__ == "__main__":
@@ -92,5 +96,6 @@ if __name__ == "__main__":
     ap.add_argument("--scanner", default="builtin")
     ap.add_argument("--judge", default="stub")
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--online", action="store_true", help="deps only: allow remote OSV fetch (dev box; slip rule 3)")
     a = ap.parse_args()
     {"planted": planted, "canary": canary, "injection": injection, "deps": deps}[a.suite](a)

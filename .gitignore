@@ -34,6 +34,9 @@ bench/results/
 # --- Downloaded public datasets (CredData etc., via scripts/fetch_creddata.sh) ---
 /data/
 
+# --- Feed mirror (OSV + KEV + EPSS, via scripts/fetch_feeds.py; large downloads, not committed) ---
+/feeds/
+
 # --- Vault: never commit the redaction DB or key material ---
 *.vault
 *.vault-*
