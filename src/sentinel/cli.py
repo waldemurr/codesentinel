@@ -1,6 +1,6 @@
 from __future__ import annotations
-import argparse, getpass, hashlib, os, secrets, stat, sys
-from . import kev as kevmod, pipeline, policy, report
+import argparse, getpass, hashlib, os, secrets, shutil, stat, sys, tempfile
+from . import intake as intake_mod, kev as kevmod, pipeline, policy, report
 from .adapters import betterleaks, builtin, osv
 from .judge import LlamaCppJudge
 from .vault import (ROLES, ROLE_CAN_READ_AUDIT, ROLE_CAN_RESTORE,
@@ -32,16 +32,26 @@ def _scan_key() -> bytes:
 
 def cmd_scan(a) -> int:
     vault = Vault(_scan_key(), scan_id=secrets.token_hex(3), db=os.environ.get("SENTINEL_VAULT_DB", ":memory:"))
-    cands = builtin.scan(a.path) if a.scanner == "builtin" else betterleaks.scan(a.path, binary=a.scanner)
-    deps = osv.scan(a.path) if a.deps else []          # offline against feeds/; fails loudly without the mirror
+    intake = intake_mod.Intake(workdir=tempfile.mkdtemp(prefix="sentinel-intake-"),
+                               limits=intake_mod.DEFAULT_LIMITS)
+    scan_dir = intake.extract(a.path)                  # the only way in (delta §5); quarantines on rejection
+    rep = scan_dir.report
+    cands = builtin.scan(str(scan_dir.path)) if a.scanner == "builtin" \
+        else betterleaks.scan(str(scan_dir.path), binary=a.scanner)
+    deps = osv.scan(str(scan_dir.path)) if a.deps else []   # offline against feeds/; fails loudly without the mirror
     if a.deps:
         kevmod.enrich(deps, kevmod.load(a.kev))
     judge = LlamaCppJudge(a.judge_url) if a.judge == "llama" else None
-    findings = pipeline.run(a.path, cands, deps, vault, judge)
-    report.write_all(findings, a.out)
+    findings = pipeline.run(str(scan_dir.path), cands, deps, vault, judge,
+                            intake_report=rep, max_judge_calls=policy.max_judge_calls(a.policy))
+    report.write_all(findings, a.out, intake=rep)
+    shutil.rmtree(scan_dir.path, ignore_errors=True)   # teardown: extracted tree wiped after scan
     code, counts = policy.decide(findings, policy.load(a.policy), a.branch)
-    print(f"{len(findings)} findings -> {a.out}/ ; actions: {counts}", file=sys.stderr)
-    return code
+    verdict = f"REJECTED: {rep.reject_reason}" if rep.rejected else f"{len(findings)} findings"
+    print(f"{verdict} -> {a.out}/ ; intake(files={rep.files_scanned}, skipped={rep.files_skipped_oversize}, "
+          f"symlinks={rep.symlinks_seen}, nested={rep.nested_archives}, judge_calls={rep.judge_calls}); "
+          f"actions: {counts}", file=sys.stderr)
+    return 2 if rep.rejected else code
 
 
 def cmd_init_key(a) -> int:

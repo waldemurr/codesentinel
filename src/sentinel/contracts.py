@@ -73,3 +73,20 @@ class Verdict(BaseModel):
     data_class: Literal["secret", "pii", "proprietary", "trade_secret", "none"] = "none"
     reason: str = ""
     suggested_action: Literal["block", "redact", "warn", "ignore"] = "warn"
+
+
+class IntakeReport(BaseModel):
+    """Separate artifact from Delta 01 §6C; rendered at the top of the HTML report.
+    Rejections produce only this — never Findings."""
+    archive_name: str
+    archive_sha256: str
+    rejected: bool
+    reject_reason: str | None         # rule id from the delta limits table
+    files_total: int
+    files_scanned: int
+    files_skipped_oversize: int
+    symlinks_seen: int
+    nested_archives: int
+    truncated: bool
+    judge_calls: int                  # vs max_judge_calls_per_scan
+    timings_s: dict[str, float]

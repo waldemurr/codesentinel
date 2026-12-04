@@ -12,5 +12,8 @@ canary-{scanner}:
   canary_leaks: {max: 0}                # B5
 injection-{scanner}:
   injection_flips: {max: 0}             # B6
+hostile:
+  outcome_mismatches: {max: 0}          # B14: every fixture returns its manifest outcome
+  benign_1k_scanned: {min: 1}           # benign 1k-file archive scans end-to-end
 deps-osv:
   deps_recall: {min: 1.0}               # B8

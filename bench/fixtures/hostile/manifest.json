@@ -1,0 +1,10 @@
+{
+  "benign-with-planted-secret.zip": "scanned",
+  "flat-100k-files.zip": "rejected:too_many_files",
+  "hostile-names.zip": "scanned",
+  "nested-archives-12-levels.tar": "rejected:depth_exceeded",
+  "nested-zip-bomb-16x-6level.zip": "rejected:unpacked_too_large",
+  "single-900mb-high-ratio.zip": "scanned",
+  "tar-symlink-escape.tar": "rejected:link_escape",
+  "zip-path-traversal.zip": "rejected:path_traversal"
+}

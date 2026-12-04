@@ -2,9 +2,10 @@
 from __future__ import annotations
 import hashlib, os, re
 from pathlib import Path
-from .contracts import Candidate, Finding, Location
+from .contracts import Candidate, Finding, IntakeReport, Location
 from .features import extract
 from .judge import Judge, apply_verdict
+from .policy import DEFAULT_MAX_JUDGE_CALLS
 from .triage import cluster, rank
 from .vault import Vault
 
@@ -19,7 +20,8 @@ def _window(lines: list[str], i: int, n: int = 2) -> tuple[int, list[str]]:
 
 
 def build_findings(root: str, cands: list[Candidate], vault: Vault, judge: Judge | None,
-                   grey: tuple[float, float] = GREY) -> list[Finding]:
+                   grey: tuple[float, float] = GREY,
+                   call_counter: dict | None = None) -> list[Finding]:
     by_file: dict[str, list[Candidate]] = {}
     for c in cands:
         by_file.setdefault(c.path, []).append(c)
@@ -45,13 +47,24 @@ def build_findings(root: str, cands: list[Candidate], vault: Vault, judge: Judge
                                     is_test=bool(TEST_RX.search(path)), is_config=bool(CONF_RX.search(path)))],
             )
             if judge and c.tier != "T1a" and grey[0] <= c.confidence <= grey[1]:
+                if call_counter is not None and call_counter.get("calls", 0) >= call_counter.get("max", DEFAULT_MAX_JUDGE_CALLS):
+                    f.status = "needs_review"
+                    f.priority_reason.append("judge_budget_exhausted")
+                    findings.append(f)
+                    continue                              # overflow flagged, never silently dropped
                 meta = {"path_class": "test" if f.locations[0].is_test else "config" if f.locations[0].is_config else "prod",
                         "language": os.path.splitext(path)[1].lstrip(".") or "none"}
+                if call_counter is not None:
+                    call_counter["calls"] = call_counter.get("calls", 0) + 1
                 f = apply_verdict(f, judge.decide(redacted, feats, meta))
             findings.append(f)
     return findings
 
 
-def run(root: str, cands: list[Candidate], dep_findings: list[Finding], vault: Vault, judge: Judge | None) -> list[Finding]:
-    fs = build_findings(root, cands, vault, judge) + dep_findings
+def run(root: str, cands: list[Candidate], dep_findings: list[Finding], vault: Vault, judge: Judge | None,
+        intake_report: IntakeReport | None = None, max_judge_calls: int | None = None) -> list[Finding]:
+    counter = {"calls": 0, "max": max_judge_calls or DEFAULT_MAX_JUDGE_CALLS} if judge else None
+    fs = build_findings(root, cands, vault, judge, call_counter=counter) + dep_findings
+    if intake_report is not None and counter is not None:
+        intake_report.judge_calls = counter["calls"]
     return rank(cluster(fs))

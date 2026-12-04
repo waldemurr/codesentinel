@@ -5,6 +5,19 @@ from .contracts import Finding
 DEFAULT = {"P0": {"main": "block", "feature": "block"}, "P1": {"main": "block", "feature": "warn"},
            "P2": {"main": "warn", "feature": "warn"}, "P3": {"main": "report", "feature": "report"}}
 ACTIONS = {"block", "warn", "report"}
+DEFAULT_MAX_JUDGE_CALLS = 500          # delta §6B: grey-zone overflow is flagged, never dropped
+
+
+def max_judge_calls(path: str | None) -> int:
+    """max_judge_calls_per_scan from a policy file (default 500)."""
+    if not path:
+        return DEFAULT_MAX_JUDGE_CALLS
+    with open(path) as fh:
+        user = yaml.safe_load(fh) or {}
+    v = user.get("max_judge_calls_per_scan", DEFAULT_MAX_JUDGE_CALLS)
+    if not isinstance(v, int) or v < 0:
+        raise ValueError("max_judge_calls_per_scan must be a non-negative integer")
+    return v
 
 
 def load(path: str | None) -> dict:

@@ -20,6 +20,8 @@ def scan(root: str) -> list[Candidate]:
     out: list[Candidate] = []
     base = Path(root)
     for p in base.rglob("*"):
+        if p.is_symlink():
+            continue                       # intake policy: links are recorded, never traversed
         if not p.is_file() or SKIP_DIRS & set(p.parts) or p.stat().st_size > 2_000_000:
             continue
         try:

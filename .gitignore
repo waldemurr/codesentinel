@@ -37,6 +37,10 @@ bench/results/
 # --- Feed mirror (OSV + KEV + EPSS, via scripts/fetch_feeds.py; large downloads, not committed) ---
 /feeds/
 
+# --- Generated hostile fixtures (heavy archives; manifest.json IS committed) ---
+bench/fixtures/hostile/*
+!bench/fixtures/hostile/manifest.json
+
 # --- Vault: never commit the redaction DB or key material ---
 *.vault
 *.vault-*
