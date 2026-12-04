@@ -1,0 +1,16 @@
+# Server-side GBNF grammar for the judge verdict (delta: grammar-constrained output).
+# Passed to llama.cpp via --grammar so EVERY completion is a valid Verdict JSON object,
+# even if the client's response_format json_schema is unsupported by the pinned server
+# version (ledger hypothesis: verify response_format at day-6 pinning; this file is the
+# hard fallback). Property order matches sentinel.judge.SCHEMA's required list.
+root ::= "{" ws "\"verdict\":" ws verdict "," ws "\"data_class\":" ws dataclass "," ws "\"reason\":" ws reason "," ws "\"suggested_action\":" ws action "}" ws
+
+verdict    ::= "\"leak\"" | "\"safe\"" | "\"uncertain\""
+dataclass  ::= "\"secret\"" | "\"pii\"" | "\"proprietary\"" | "\"trade_secret\"" | "\"none\""
+action     ::= "\"block\"" | "\"redact\"" | "\"warn\"" | "\"ignore\""
+
+# JSON string, control chars escaped; logical max length (240) is enforced by
+# pydantic validation in sentinel.judge, not by the grammar.
+reason ::= "\"" ( [^"\\\x7F\x00-\x1F] | "\\" ( ["\\/bfnrt] | "u" [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] ) )* "\""
+
+ws ::= [ \t\n]*

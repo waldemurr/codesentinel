@@ -3,12 +3,30 @@ First run with --record writes hashes (trust-on-first-use): verify them against 
 checksums or attestations (e.g. `gh attestation verify`) BEFORE committing tools.lock.yaml. Reason: a scanner
 you run on every repo is a supply-chain target (Trivy 0.69.4-0.69.6 were malicious in March 2026)."""
 from __future__ import annotations
-import argparse, hashlib, os, stat, sys, urllib.request
+import argparse, hashlib, re, stat, sys, urllib.request
 from pathlib import Path
 import yaml
 
 LOCK = Path(__file__).resolve().parents[1] / "tools.lock.yaml"
 BIN = Path(__file__).resolve().parents[1] / "bin"
+UNSET = re.compile(r"^(PIN_ME|PENDING|$)")          # not yet pinned => B12 cannot pass
+DIGEST_RX = re.compile(r"^sha256:[0-9a-f]{64}$")
+
+
+def check_images_models(lock: dict, bad: list[str]) -> None:
+    """Structural check for the B12-widened scope: image digests and model hash must be
+    pinned; anything still PENDING is reported as a problem, not silently skipped."""
+    for name, img in (lock.get("images") or {}).items():
+        digest = str(img.get("digest", ""))
+        if not DIGEST_RX.match(digest):
+            bad.append(f"image {name}: digest missing or malformed ({digest or 'empty'})")
+        if UNSET.match(str(img.get("tag", ""))):
+            bad.append(f"image {name}: tag unpinned")
+    for name, model in (lock.get("models") or {}).items():
+        if UNSET.match(str(model.get("sha256", ""))):
+            bad.append(f"model {name}: sha256 unpinned (B12 covers the model GGUF)")
+        if UNSET.match(str(model.get("license", ""))):
+            bad.append(f"model {name}: license not verified (delta §2 pinning requirement)")
 
 
 def sha256(p: Path) -> str:
@@ -34,6 +52,11 @@ def main() -> int:
             t["sha256"] = got
         elif t.get("sha256") != got:
             print(f"HASH MISMATCH {name}: {got}"); bad += 1
+    problems: list[str] = []
+    check_images_models(lock, problems)
+    for p in problems:
+        print(f"UNPINNED {p}")
+    bad += len(problems)
     if a.record:
         LOCK.write_text(yaml.safe_dump(lock, sort_keys=False)); print("recorded; now verify against vendor checksums")
     print("tools ok" if not bad else f"{bad} problem(s)")

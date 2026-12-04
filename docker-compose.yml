@@ -1,11 +1,14 @@
-# Local judge: llama.cpp server with a GGUF model you download yourself (check the model license).
-# Put the file in ./models and set MODEL. Judge hardware: RTX 5090 (CUDA) per delta; CPU is a
-# documented degraded mode only. Image is pinned by digest in tools.lock.yaml (B12).
+# Judge: llama.cpp server, CUDA variant pinned BY DIGEST in tools.lock.yaml (B12 covers
+# the image digest and the model GGUF sha256). Hardware: RTX 5090 (delta); CPU is a documented
+# degraded mode only. Model: Qwen3.8-class Q8 GGUF in ./models — check the license at pinning.
+# Grammar: every completion is forced through grammars/verdict.gbnf (server-side enforcement,
+# independent of the client's response_format).
 services:
   judge:
-    image: ghcr.io/ggml-org/llama.cpp:server
-    command: ["-m", "/models/${MODEL:-judge.gguf}", "--host", "0.0.0.0", "--port", "8080", "-c", "4096", "--parallel", "2"]
-    volumes: ["./models:/models:ro"]
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:aeea46f3c9140f5d63c15a17a3386499980b60ad993b683a562a48417b037085
+    command: ["-m", "/models/${MODEL:-judge.gguf}", "--host", "0.0.0.0", "--port", "8080",
+              "-c", "4096", "--parallel", "2", "--grammar", "/grammars/verdict.gbnf"]
+    volumes: ["./models:/models:ro", "./grammars:/grammars:ro"]
     ports: ["127.0.0.1:8080:8080"]
     network_mode: bridge
 

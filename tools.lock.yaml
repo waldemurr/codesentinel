@@ -1,15 +1,50 @@
-# Fill in exact versions and release-asset URLs on day 1, then run: python scripts/fetch_tools.py --record
-# Binary hashes depend on OS/arch: keep one lock file per platform (tools.lock.linux-amd64.yaml, ...) if needed.
+# Pinned tools, container images and judge model. Everything here is verified by
+# scripts/fetch_tools.py (binaries by file sha256; images/models structurally until the
+# update box pulls and re-hashes them). B12: every tool AND the llama.cpp image digest
+# AND the model GGUF sha256 must match this file (delta day 1 / §C B12).
+#
+# Pinning protocol (human TOFU step — AGENTS.md hard rule 5):
+#   1. python scripts/fetch_tools.py --record      (writes binary hashes; trust-on-first-use)
+#   2. verify each hash against the vendor's published checksums/attestations
+#      (e.g. `gh attestation verify`) BEFORE committing
+#   3. replace PENDING values below with the verified values
+# Binary hashes depend on OS/arch: keep one lock file per platform (tools.lock.linux-amd64.yaml, ...)
+# if needed.
 tools:
   betterleaks:
     version: "PIN_ME"
     url: "https://github.com/ORG/REPO/releases/download/vX.Y.Z/ASSET"   # fill from the project's releases page
-    sha256: ""
+    sha256: "PIN_ME"
   gitleaks:
     version: "PIN_ME"
     url: "https://github.com/ORG/REPO/releases/download/vX.Y.Z/ASSET"
-    sha256: ""
+    sha256: "PIN_ME"
   osv-scanner:
     version: "PIN_ME"
     url: "https://github.com/ORG/REPO/releases/download/vX.Y.Z/ASSET"
-    sha256: ""
+    sha256: "PIN_ME"
+  trufflehog:
+    version: "PIN_ME"
+    url: "https://github.com/ORG/REPO/releases/download/vX.Y.Z/ASSET"
+    sha256: "PIN_ME"
+    bench_only: true    # delta §2: baseline comparisons only — never installed on any customer deployment
+
+images:
+  llama-cpp-server:
+    variant: cuda         # pilot runs on the RTX 5090; ROCm variant for the W7900 server is
+                          # pinned separately at deployment (one instance per card, no tensor split)
+    repository: ghcr.io/ggml-org/llama.cpp
+    tag: server-cuda      # rolling tag; digest below is the immutability anchor (fetched from
+                          # ghcr.io 2026-12-04; re-verify against the vendor's attestation at install)
+    digest: "sha256:aeea46f3c9140f5d63c15a17a3386499980b60ad993b683a562a48417b037085"
+    platforms: [linux/amd64, linux/arm64]
+
+models:
+  judge-gguf:
+    name: "PENDING_qwen3-8-class"   # exact Qwen3.8-class repo + quant confirmed at day-6 pinning
+    quant: Q8_0
+    url: "PENDING_MODEL_HUB_URL"
+    sha256: "PENDING_MODEL_DOWNLOAD" # first-class B12 input: fill after download, verify at import
+    license: "PENDING_LICENSE_CHECK" # delta §2: must permit commercial/certification use — verify at pinning
+    context: 4096
+    parallel: 2
