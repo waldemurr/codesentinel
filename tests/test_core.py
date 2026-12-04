@@ -80,3 +80,15 @@ def test_osv_parse_and_priority():
     assert triage.rank([f])[0].priority == "P1"
     f.kev_listed = True
     assert triage.rank([f])[0].priority == "P0"
+
+
+def test_policy_partial_file_does_not_crash_and_unknown_action_raises(tmp_path):
+    from sentinel import policy as pol
+    p = tmp_path / "p.yaml"
+    p.write_text("P0: {main: block}\n")                       # Q-017: no 'feature' key
+    f = Finding(finding_id="1", fingerprint="f", source_tool="x", rule_id="r", kind="content",
+                data_class="secret", tier="T1a", confidence=1.0, priority="P0")
+    assert pol.decide([f], pol.load(str(p)), "feature") == (1, {"block": 1})
+    p.write_text("P0: {main: nuke}\n")
+    with pytest.raises(ValueError, match="unknown action"):
+        pol.load(str(p))
