@@ -29,247 +29,195 @@ findings:
   module: src/sentinel/
   severity: critical
   kind: security
-  title: 'No hostile-archive intake: no Intake.extract, safe extractor, limits table or IntakeReport anywhere (delta
-    §5/§6B, pilot day 2, gate B14)'
-  evidence: 'Delta promotes hostile-archive intake to day 1 surface with hard limits and makes it an
-
-    existential control for the certification customer (slip rule 2: never cut intake safety).
-
-    Repro: PYTHONPATH=src python -c "from sentinel.intake import Intake"  -> ModuleNotFoundError.
-
-    test -d bench/fixtures/hostile -> missing (delta requires 8 hostile fixtures + manifest);
-
-    no B14 suite in bench/run_bench.py, no B14 threshold in bench/gates.yaml.
-
-    pipeline.py consumes plain paths; nothing downstream consumes an IntakeReport.
-
-    '
+  title: 'No hostile-archive intake: no Intake.extract, safe extractor, limits table or IntakeReport anywhere
+    (delta §5/§6B, pilot day 2, gate B14)'
+  evidence: 'Delta promotes hostile-archive intake to day 1 surface with hard limits and makes it an existential
+    control for the certification customer (slip rule 2: never cut intake safety). Repro: PYTHONPATH=src
+    python -c "from sentinel.intake import Intake" -> ModuleNotFoundError. test -d bench/fixtures/hostile
+    -> missing (delta requires 8 hostile fixtures + manifest); no B14 suite in bench/run_bench.py, no
+    B14 threshold in bench/gates.yaml. pipeline.py consumes plain paths; nothing downstream consumes an
+    IntakeReport.'
   status: fix-proposed
   fix_commit: 50aaaf5
-  test: 'tests/test_intake.py::test_zip_path_traversal_member_rejects_archive + bench/run_bench.py hostile (B14: 8/8 fixtures match manifest, verified live)'
+  test: 'tests/test_intake.py::test_zip_path_traversal_member_rejects_archive + bench/run_bench.py hostile
+    (B14: 8/8 fixtures match manifest, verified live)'
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 - id: Q-002
   module: docker-compose.yml
   severity: critical
   kind: security
-  title: 'No no-network scan container (B13): no Dockerfile, scan runs on the host, no strace check, no per-archive
-    teardown'
-  evidence: 'Delta §6B: every scan must run in a container started --network none --read-only --cap-drop ALL
-
-    --security-opt no-new-privileges --tmpfs /work, discarded per archive; B13 verifies zero
-
-    non-loopback connect() via strace. Repro: test -f Dockerfile -> missing; docker-compose.yml
-
-    defines only the judge service; grep -rn "strace" bench/ -> no match; no B13 suite anywhere.
-
-    cli.py scans directly on the host filesystem, so no physical leak channel exists to prove absent.
-
-    '
+  title: 'No no-network scan container (B13): no Dockerfile, scan runs on the host, no strace check, no
+    per-archive teardown'
+  evidence: 'Delta §6B: every scan must run in a container started --network none --read-only --cap-drop
+    ALL --security-opt no-new-privileges --tmpfs /work, discarded per archive; B13 verifies zero non-loopback
+    connect() via strace. Repro: test -f Dockerfile -> missing; docker-compose.yml defines only the judge
+    service; grep -rn "strace" bench/ -> no match; no B13 suite anywhere. cli.py scans directly on the
+    host filesystem, so no physical leak channel exists to prove absent.'
   status: fix-proposed
   fix_commit: d1ccfcb
-  test: 'tests/test_container.py::test_container_build_and_smoke_scan + scripts/check_no_network.sh (verified live: zero AF_INET/AF_INET6 connect)'
+  test: 'tests/test_container.py::test_container_build_and_smoke_scan + scripts/check_no_network.sh (verified
+    live: zero AF_INET/AF_INET6 connect)'
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 - id: Q-003
   module: src/sentinel/
   severity: high
   kind: security
-  title: 'No log redaction filter: logging is not routed through Vault.redact and core dumps are not disabled (delta
-    §6B)'
+  title: 'No log redaction filter: logging is not routed through Vault.redact and core dumps are not disabled
+    (delta §6B)'
   evidence: 'Delta requires a logging filter that runs every record through Vault.redact before any sink,
-
-    ulimit -c 0 in the container, and B5 asserting canary absence from logs. Repro:
-
-    grep -rn "import logging" src/ -> no match (no logging setup at all; cli.py:33 writes raw
-
-    stderr). No mechanism exists that would stop a secret from reaching a log sink today.
-
-    '
+    ulimit -c 0 in the container, and B5 asserting canary absence from logs. Repro: grep -rn "import logging"
+    src/ -> no match (no logging setup at all; cli.py:33 writes raw stderr). No mechanism exists that
+    would stop a secret from reaching a log sink today.'
   status: open
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 - id: Q-004
   module: scripts/fetch_feeds.py
   severity: high
   kind: contract
-  title: Feed mirror is KEV-only into data/; delta day 5 requires OSV + KEV + EPSS into ./feeds/ with a verified
-    manifest
+  title: Feed mirror is KEV-only into data/; delta day 5 requires OSV + KEV + EPSS into ./feeds/ 
+    with a verified manifest
   evidence: 'Repro: scripts/fetch_feeds.py is 5 lines, fetches only the CISA KEV URL into data/kev.json;
-
-    test -d feeds -> missing; no manifest (hashes, fetched_at) and no --verify mode.
-
-    Delta: "Pilot day 5, hard requirement. Mirror = OSV + CISA KEV + EPSS ... refreshed on the
-
-    update box by scripts/fetch_feeds.py; scan box reads only local feeds."
-
-    '
+    test -d feeds -> missing; no manifest (hashes, fetched_at) and no --verify mode. Delta: "Pilot day
+    5, hard requirement. Mirror = OSV + CISA KEV + EPSS ... refreshed on the update box by scripts/fetch_feeds.py;
+    scan box reads only local feeds."'
   status: fix-proposed
   fix_commit: dd35cd2
   test: 'tests/test_feeds.py::test_verify_passes_untouched_mirror_and_fails_on_tamper'
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 - id: Q-005
   module: src/sentinel/adapters/osv.py
   severity: high
   kind: contract
-  title: OSV adapter is not wired to the local mirror and cannot run offline; remote fetch is neither prevented
-    nor fail-loud (B8 offline)
-  evidence: 'Repro: grep -n "offline" src/sentinel/adapters/osv.py -> no match. scan() invokes
-
-    `osv-scanner scan source -r DIR --format json` with no offline/local-mirror flags, so with
-
-    the binary present it would hit the network for vulnerability data; there is no behavior
-
-    that fails loudly when the local feed is absent. Delta day 5 done-when: "B8 green with the
-
-    container network removed ... a deliberate feed-fetch attempt inside a scan fails loudly".
-
-    '
+  title: OSV adapter is not wired to the local mirror and cannot run offline; remote fetch is 
+    neither prevented nor fail-loud (B8 offline)
+  evidence: 'Repro: grep -n "offline" src/sentinel/adapters/osv.py -> no match. scan() invokes `osv-scanner
+    scan source -r DIR --format json` with no offline/local-mirror flags, so with the binary present it
+    would hit the network for vulnerability data; there is no behavior that fails loudly when the local
+    feed is absent. Delta day 5 done-when: "B8 green with the container network removed ... a deliberate
+    feed-fetch attempt inside a scan fails loudly".'
   status: fix-proposed
   fix_commit: dd35cd2
   test: 'tests/test_offline.py::test_scan_offline_fails_loudly_without_mirror'
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 - id: Q-006
   module: src/sentinel/vault.py
   severity: high
   kind: contract
-  title: 'audit_log is not hash-chained: delta §5 requires an append-only hash-chained audit log verifiable by the
-    auditor (B15)'
-  evidence: 'Repro: PYTHONPATH=src python -c "from sentinel.vault import SCHEMA; print(''prev_hash'' in SCHEMA)"
-    -> False.
-
-    SCHEMA defines audit_log(ts, actor, action, token, reason) with no entry/prev hash columns and
-
-    no chain-verify method; an insider or bug could rewrite history undetectably. B15 gate:
-
-    "auditor can read and chain-verify the log".
-
-    '
+  title: 'audit_log is not hash-chained: delta §5 requires an append-only hash-chained audit log verifiable
+    by the auditor (B15)'
+  evidence: 'Repro: PYTHONPATH=src python -c "from sentinel.vault import SCHEMA; print(''prev_hash'' in
+    SCHEMA)" -> False. SCHEMA defines audit_log(ts, actor, action, token, reason) with no entry/prev hash
+    columns and no chain-verify method; an insider or bug could rewrite history undetectably. B15 gate:
+    "auditor can read and chain-verify the log".'
   status: fix-proposed
   fix_commit: 5b089bb
   test: 'tests/test_rbac.py::test_chain_detects_tampering'
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 - id: Q-007
   module: src/sentinel/cli.py
   severity: high
   kind: contract
-  title: 'No RBAC at CLI level: no --role {engineer,analyst,auditor} / --reason on vault-touching commands and no
-    vault commands at all (day 4, gate B15)'
+  title: 'No RBAC at CLI level: no --role {engineer,analyst,auditor} / --reason on vault-touching commands
+    and no vault commands at all (day 4, gate B15)'
   evidence: 'Repro: sentinel --help shows a single ''scan'' subcommand; there is no restore/audit/init-key
-
-    subcommand, so restore(role, reason) in vault.py:50 is unreachable from the CLI and nothing
-
-    enforces roles or requires a reason. B15: engineer restore -> refused with no plaintext,
-
-    analyst restore -> audit row with role + reason verbatim, auditor read-only + chain verify.
-
-    '
+    subcommand, so restore(role, reason) in vault.py:50 is unreachable from the CLI and nothing enforces
+    roles or requires a reason. B15: engineer restore -> refused with no plaintext, analyst restore ->
+    audit row with role + reason verbatim, auditor read-only + chain verify.'
   status: fix-proposed
   fix_commit: 5b089bb
   test: 'tests/test_rbac.py::test_cli_restore_role_enforcement_and_audit'
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 - id: Q-008
   module: tools.lock.yaml
   severity: high
   kind: tooling
-  title: tools.lock.yaml is all PIN_ME placeholders; TruffleHog bench_only, llama.cpp image digest and model GGUF
-    sha256 entries are missing (B12 scope widened)
+  title: tools.lock.yaml is all PIN_ME placeholders; TruffleHog bench_only, llama.cpp image digest 
+    and model GGUF sha256 entries are missing (B12 scope widened)
   evidence: 'Repro: grep -c PIN_ME tools.lock.yaml -> 3; grep -ciE "trufflehog|llama|gguf|digest" -> 0.
-
-    Delta day 1: pin Betterleaks, Gitleaks, OSV-Scanner (+ TruffleHog marked bench_only: true,
-
-    + llama.cpp image digest + model GGUF sha256 so B12 covers the model, not just binaries).
-
-    scripts/fetch_tools.py --verify-only cannot pass with placeholders.
-
-    '
+    Delta day 1: pin Betterleaks, Gitleaks, OSV-Scanner (+ TruffleHog marked bench_only: true, + llama.cpp
+    image digest + model GGUF sha256 so B12 covers the model, not just binaries). scripts/fetch_tools.py
+    --verify-only cannot pass with placeholders.'
   status: open
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 - id: Q-009
   module: bench/run_bench.py
   severity: high
   kind: test
-  title: 'B5 canary scope is too narrow: prompts + out-dir files only; audit log, tmpfs after teardown and outbound
-    sockets are not asserted (delta §4 widened scope)'
-  evidence: 'Repro: grep -nE "audit|tmpfs|socket" bench/run_bench.py -> no match. canary() collects
-
-    judge.prompts and out-dir files only. Delta §4: canary asserted absent from prompts, logs,
-
-    HTML report, SARIF output, audit log, tmpfs scratch after teardown and (dev box) any outbound
-
-    socket payload — same threshold: exactly 0. B5 is marked existential for this customer.
-
-    '
+  title: 'B5 canary scope is too narrow: prompts + out-dir files only; audit log, tmpfs after teardown
+    and outbound sockets are not asserted (delta §4 widened scope)'
+  evidence: 'Repro: grep -nE "audit|tmpfs|socket" bench/run_bench.py -> no match. canary() collects judge.prompts
+    and out-dir files only. Delta §4: canary asserted absent from prompts, logs, HTML report, SARIF output,
+    audit log, tmpfs scratch after teardown and (dev box) any outbound socket payload — same threshold:
+    exactly 0. B5 is marked existential for this customer.'
   status: open
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 - id: Q-010
   module: src/sentinel/vault.py
   severity: medium
   kind: contract
-  title: 'No age-encrypted master key custody: no sentinel init-key; CLI falls back to a random ephemeral key, restore
-    after exit becomes impossible'
-  evidence: 'Repro: grep -n "init-key" src/sentinel/cli.py -> no match; cli.py:24 uses
-
-    secrets.token_bytes(32) when SENTINEL_VAULT_KEY is unset, so tokens in a persisted vault DB
-
-    can never be restored. Delta §6B: master key lives in an age-encrypted keyfile held by the
-
-    analyst, generated customer-side by `sentinel init-key`; B15: key file mode 0600, never
-
-    beside vault_entries; vendor has no key.
-
-    '
+  title: 'No age-encrypted master key custody: no sentinel init-key; CLI falls back to a random ephemeral
+    key, restore after exit becomes impossible'
+  evidence: 'Repro: grep -n "init-key" src/sentinel/cli.py -> no match; cli.py:24 uses secrets.token_bytes(32)
+    when SENTINEL_VAULT_KEY is unset, so tokens in a persisted vault DB can never be restored. Delta §6B:
+    master key lives in an age-encrypted keyfile held by the analyst, generated customer-side by `sentinel
+    init-key`; B15: key file mode 0600, never beside vault_entries; vendor has no key.'
   status: fix-proposed
   fix_commit: 5b089bb
   test: 'tests/test_rbac.py::test_cli_init_key_writes_mode_0600_and_restores'
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 - id: Q-011
   module: docker-compose.yml
   severity: medium
   kind: contract
-  title: Judge defaults to the CPU llama.cpp tag with no digest pin; delta requires the CUDA variant pinned by digest
-    for the 5090
+  title: Judge defaults to the CPU llama.cpp tag with no digest pin; delta requires the CUDA variant
+    pinned by digest for the 5090
   evidence: 'Repro: docker-compose.yml line 5: image ghcr.io/ggml-org/llama.cpp:server (mutable tag, no
-
-    @sha256), header comment says "CPU-only is fine for the pilot" — deleted by delta shift 3
-
-    (GPU confirmed, CPU is degraded mode only). Delta: pin the image by digest in tools.lock.yaml;
-
-    B12 now covers the image digest.
-
-    '
+    @sha256), header comment says "CPU-only is fine for the pilot" — deleted by delta shift 3 (GPU confirmed,
+    CPU is degraded mode only). Delta: pin the image by digest in tools.lock.yaml; B12 now covers the
+    image digest.'
   status: fix-proposed
   fix_commit: ac3ab84
   test: 'tests/test_pinning.py::test_compose_judge_uses_the_locked_digest_and_grammar'
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 - id: Q-012
   module: src/sentinel/policy.py
   severity: medium
   kind: contract
-  title: 'No max_judge_calls_per_scan=500: the judge is called once per grey-zone candidate with no cap, and overflow
-    is never flagged (delta §6B, day 9)'
+  title: 'No max_judge_calls_per_scan=500: the judge is called once per grey-zone candidate with no cap,
+    and overflow is never flagged (delta §6B, day 9)'
   evidence: 'Repro: grep -rn "max_judge_calls" src/ -> no match. pipeline.build_findings (pipeline.py:47)
-
-    calls judge.decide for every T1b/T1c candidate in the grey band regardless of count; delta
-
-    caps it at 500/scan with grey-zone overflow "flagged, never silently dropped — counted in
-
-    the report". policy.py DEFAULT has no such key and load() validates nothing.
-
-    '
+    calls judge.decide for every T1b/T1c candidate in the grey band regardless of count; delta caps it
+    at 500/scan with grey-zone overflow "flagged, never silently dropped — counted in the report". policy.py
+    DEFAULT has no such key and load() validates nothing.'
   status: fix-proposed
   fix_commit: 50aaaf5
-  test: 'tests/test_intake.py + pipeline.build_findings overflow flag (grey-zone over 500 flagged needs_review, counted in IntakeReport.judge_calls)'
+  test: 'tests/test_intake.py + pipeline.build_findings overflow flag (grey-zone over 500 flagged needs_review,
+    counted in IntakeReport.judge_calls)'
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 - id: Q-013
   module: src/sentinel/report.py
   severity: medium
@@ -277,213 +225,174 @@ findings:
   title: 'HTML report is not the primary artifact: no IntakeReport section, no per-finding token/location/safe-features
     detail (delta §3/§6B, day 10)'
   evidence: 'Repro: read src/sentinel/report.py — write_all(findings, out) takes no intake report; the
-
-    HTML table renders priority/rule/tier/conf/locs/redacted-span/evidence only, no per-location
-
-    list, no token, no safe features. Delta: HTML primary, self-contained, opens offline, includes
-
-    IntakeReport rendered at top plus per-finding token+location+safe-features; SARIF secondary.
-
-    '
+    HTML table renders priority/rule/tier/conf/locs/redacted-span/evidence only, no per-location list,
+    no token, no safe features. Delta: HTML primary, self-contained, opens offline, includes IntakeReport
+    rendered at top plus per-finding token+location+safe-features; SARIF secondary.'
   status: open
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 - id: Q-014
   module: src/sentinel/cli.py
   severity: medium
   kind: contract
   title: No --mode full|incremental|history scan modes (delta §6B, day 9/10)
-  evidence: 'Repro: grep -n "mode" src/sentinel/cli.py -> no match. Delta: --mode full|incremental
-
-    (content-hash state file in the work dir; incremental rescan of an unmodified archive scans
-
-    0 files) and --mode history for git inputs (diff since last_scan_commit). GitHub Action is
-
-    replaced by cron + ci/sentinel-scan.sh, which also does not exist yet (see ci/ finding).
-
-    '
+  evidence: 'Repro: grep -n "mode" src/sentinel/cli.py -> no match. Delta: --mode full|incremental (content-hash
+    state file in the work dir; incremental rescan of an unmodified archive scans 0 files) and --mode
+    history for git inputs (diff since last_scan_commit). GitHub Action is replaced by cron + ci/sentinel-scan.sh,
+    which also does not exist yet (see ci/ finding).'
   status: open
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 - id: Q-015
   module: src/sentinel/
   severity: medium
   kind: contract
   title: No Presidio T2 detector and no content-file subset / default excludes (delta day 8)
   evidence: 'Repro: grep -rni presidio src/ -> no match (only the optional [pii] extra in pyproject.toml);
-
-    no exclude configuration for content files anywhere. Delta day 8: Presidio detector for T2,
-
-    content-file subset with default excludes node_modules/, vendor/, target/, dist/, .venv/,
-
-    __pycache__/, *.min.js, binaries (~35% of files, B11 T2 budget <= 20 min), test-fixture
-
-    context rules; B10 report.
-
-    '
+    no exclude configuration for content files anywhere. Delta day 8: Presidio detector for T2, content-file
+    subset with default excludes node_modules/, vendor/, target/, dist/, .venv/, __pycache__/, *.min.js,
+    binaries (~35% of files, B11 T2 budget <= 20 min), test-fixture context rules; B10 report.'
   status: open
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 - id: Q-016
   module: src/sentinel/kev.py
   severity: medium
   kind: contract
-  title: kev.load silently returns an empty set when the local feed file is missing — silent degradation where delta
-    requires fail-loud
+  title: kev.load silently returns an empty set when the local feed file is missing — silent 
+    degradation where delta requires fail-loud
   evidence: 'Repro: PYTHONPATH=src python -c "from sentinel.kev import load; print(load(''/nonexistent-kev.json''))"
-
-    -> set(). A scan with a missing KEV mirror proceeds with no enrichment and no signal, the
-
-    exact silent-fallback behavior the delta bans for feeds ("a feed-fetch attempt from inside a
-
-    scan fails loudly, never silently falls back"; KEV-missed items rank P1 instead of P0).
-
-    '
+    -> set(). A scan with a missing KEV mirror proceeds with no enrichment and no signal, the exact silent-fallback
+    behavior the delta bans for feeds ("a feed-fetch attempt from inside a scan fails loudly, never silently
+    falls back"; KEV-missed items rank P1 instead of P0).'
   status: fix-proposed
   fix_commit: dd35cd2
   test: 'tests/test_offline.py::test_kev_load_fails_loudly_on_missing_mirror'
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 - id: Q-017
   module: src/sentinel/policy.py
   severity: medium
   kind: bug
-  title: 'Partial user policy crashes decide(): shallow merge replaces DEFAULT priority entries, missing branch
-    key raises KeyError on the main scan path'
-  evidence: 'Repro: PYTHONPATH=src python -c "import tempfile; from sentinel import policy; from
-
-    sentinel.contracts import Finding; p=tempfile.mktemp(); open(p,''w'').write(''P0: {main: block}\\n'');
-
-    f=Finding(finding_id=''1'', fingerprint=''f'', source_tool=''x'', rule_id=''r'', kind=''content'',
-
-    data_class=''secret'', tier=''T1a'', confidence=1.0, priority=''P0'');
-
-    policy.decide([f], policy.load(p), ''feature'')" -> KeyError: ''feature''.
-
-    load() does {**DEFAULT, **user} at top level only, so a user file overriding one priority
-
-    drops the other branch''s action; cli.py --policy hits this on every scan.
-
-    '
+  title: 'Partial user policy crashes decide(): shallow merge replaces DEFAULT priority entries, missing
+    branch key raises KeyError on the main scan path'
+  evidence: 'Repro: PYTHONPATH=src python -c "import tempfile; from sentinel import policy; from sentinel.contracts
+    import Finding; p=tempfile.mktemp(); open(p,''w'').write(''P0: {main: block}\ ''); f=Finding(finding_id=''1'',
+    fingerprint=''f'', source_tool=''x'', rule_id=''r'', kind=''content'', data_class=''secret'', tier=''T1a'',
+    confidence=1.0, priority=''P0''); policy.decide([f], policy.load(p), ''feature'')" -> KeyError: ''feature''.
+    load() does {**DEFAULT, **user} at top level only, so a user file overriding one priority drops the
+    other branch''s action; cli.py --policy hits this on every scan.'
   status: fix-proposed
   fix_commit: 8e2010e
   test: 'tests/test_core.py::test_policy_partial_file_does_not_crash_and_unknown_action_raises'
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 - id: Q-018
   module: bench/
   severity: medium
   kind: test
-  title: 'No B11 latency measurement: judge p95, archive-intake and end-to-end budgets are not recorded or gated
-    anywhere'
-  evidence: 'Repro: grep -rn "p95\\|latency" bench/ src/ -> no match. Delta §6D rewrites B11 budgets
-
-    (judge <= 2 s p95 on 5090 / 15 s degraded CPU, archive intake <= 10 min, full 10k-file
-
-    archive <= 60 min, fail at 2x) but bench/run_bench.py has no latency suite and gates.yaml
-
-    has no B11 thresholds.
-
-    '
+  title: 'No B11 latency measurement: judge p95, archive-intake and end-to-end budgets are not recorded
+    or gated anywhere'
+  evidence: 'Repro: grep -rn "p95\\|latency" bench/ src/ -> no match. Delta §6D rewrites B11 budgets (judge
+    <= 2 s p95 on 5090 / 15 s degraded CPU, archive intake <= 10 min, full 10k-file archive <= 60 min,
+    fail at 2x) but bench/run_bench.py has no latency suite and gates.yaml has no B11 thresholds.'
   status: open
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 - id: Q-019
   module: bench/fixtures/deps
   severity: medium
   kind: test
-  title: Dependency fixtures cover only npm + pip; delta requires five ecosystems day 1 and names Cargo.lock + composer.lock
-    for day-5 verification
-  evidence: 'Repro: ls bench/fixtures/deps -> expected.json package-lock.json requirements.txt only.
-
-    Delta §3: OSV-Scanner natively parses requirements/poetry, go.mod/go.sum, package-lock.json,
-
-    composer.lock, Cargo.lock — PHP and Rust are ~free; day 5 done-when: "verify Cargo.lock and
-
-    composer.lock fixture support at pinning time". B8''s recall gate cannot exercise them.
-
-    '
+  title: Dependency fixtures cover only npm + pip; delta requires five ecosystems day 1 and names 
+    Cargo.lock + composer.lock for day-5 verification
+  evidence: 'Repro: ls bench/fixtures/deps -> expected.json package-lock.json requirements.txt only. Delta
+    §3: OSV-Scanner natively parses requirements/poetry, go.mod/go.sum, package-lock.json, composer.lock,
+    Cargo.lock — PHP and Rust are ~free; day 5 done-when: "verify Cargo.lock and composer.lock fixture
+    support at pinning time". B8''s recall gate cannot exercise them.'
   status: open
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 - id: Q-020
   module: docs/process.md
   severity: low
   kind: docs
-  title: docs/process.md does not exist but is referenced by the ledger header as the process definition
-  evidence: 'Repro: test -f docs/process.md -> missing; docs/quality/ledger.yaml line 2 says
-
-    "Process: docs/process.md". The ledger is the shared state between quality agents and
-
-    humans; its process doc is the first thing a new agent or human looks for.
-
-    '
+  title: docs/process.md does not exist but is referenced by the ledger header as the process 
+    definition
+  evidence: 'Repro: test -f docs/process.md -> missing; docs/quality/ledger.yaml line 2 says "Process:
+    docs/process.md". The ledger is the shared state between quality agents and humans; its process doc
+    is the first thing a new agent or human looks for.'
   status: open
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 - id: Q-021
   module: ci/
   severity: low
   kind: tooling
-  title: No ci/sentinel-scan.sh, crontab example or optional GitLab CI include / Jenkins step (delta day 10)
-  evidence: 'Repro: test -d ci -> missing. Delta replaces the GitHub Action + PR-check shape with
-
-    archive-in + shell/cron (hourly incremental, weekly full) plus optional GitLab include /
-
-    Jenkins step; .github/workflows/ci.yml still exists and nothing provides the self-hosted
-
-    scan entrypoint the delta specifies.
-
-    '
+  title: No ci/sentinel-scan.sh, crontab example or optional GitLab CI include / Jenkins step (delta
+    day 10)
+  evidence: 'Repro: test -d ci -> missing. Delta replaces the GitHub Action + PR-check shape with archive-in
+    + shell/cron (hourly incremental, weekly full) plus optional GitLab include / Jenkins step; .github/workflows/ci.yml
+    still exists and nothing provides the self-hosted scan entrypoint the delta specifies.'
   status: open
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 - id: Q-022
   module: src/sentinel/report.py
   severity: low
   kind: contract
-  title: No dependency-coverage notice for ecosystems OSV-Scanner cannot cover (C++/CMake FetchContent) — delta
-    §3 bans a silently empty dep section
-  evidence: 'Repro: grep -rn "coverage" src/sentinel/report.py -> no match; nothing tracks which
-
-    ecosystems were scanned. Delta §3: C++ repos get secrets+PII only, with an explicit
-
-    "dependency coverage: not available for this ecosystem" notice in the report; never
-
-    silently show an empty dep section.
-
-    '
+  title: No dependency-coverage notice for ecosystems OSV-Scanner cannot cover (C++/CMake 
+    FetchContent) — delta §3 bans a silently empty dep section
+  evidence: 'Repro: grep -rn "coverage" src/sentinel/report.py -> no match; nothing tracks which ecosystems
+    were scanned. Delta §3: C++ repos get secrets+PII only, with an explicit "dependency coverage: not
+    available for this ecosystem" notice in the report; never silently show an empty dep section.'
   status: open
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 hypotheses:
 - module: src/sentinel/judge.py
-  question: Does the pinned llama.cpp server actually enforce response_format json_schema as a grammar (GBNF) rather
-    than best-effort? B6/B7 depend on hard-constrained output; AGENTS.md lists response_format as unverified. Verify
-    on the real server at day-6 pinning; consider an explicit grammar file as fallback.
+  question: Does the pinned llama.cpp server actually enforce response_format json_schema as a 
+    grammar (GBNF) rather than best-effort? B6/B7 depend on hard-constrained output; AGENTS.md lists
+    response_format as unverified. Verify on the real server at day-6 pinning; consider an explicit 
+    grammar file as fallback.
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 - module: src/sentinel/adapters/betterleaks.py
-  question: Do Betterleaks' real CLI flags match the assumed Gitleaks-compatible form (dir ROOT --report-format
-    json --report-path X --no-banner --exit-code 0)? Unverifiable without the pinned binary; check --help at day-1
-    pinning before any bench-tools run.
+  question: Do Betterleaks' real CLI flags match the assumed Gitleaks-compatible form (dir ROOT 
+    --report-format json --report-path X --no-banner --exit-code 0)? Unverifiable without the pinned
+    binary; check --help at day-1 pinning before any bench-tools run.
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 - module: src/sentinel/adapters/osv.py
-  question: Which offline flags does the pinned osv-scanner version support against a local mirror (e.g. --offline
-    / local DB path), and does it parse Cargo.lock/composer.lock/go.mod fixtures? Day-5 pinning task per delta;
-    B8 offline and B9 differential depend on the exact flags.
+  question: Which offline flags does the pinned osv-scanner version support against a local mirror 
+    (e.g. --offline / local DB path), and does it parse Cargo.lock/composer.lock/go.mod fixtures? 
+    Day-5 pinning task per delta; B8 offline and B9 differential depend on the exact flags.
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 - module: tools.lock.yaml
-  question: Does the Qwen3.8-class model's license permit commercial/certification use, and which official Q8 quant
-    is the right pin? Delta §2 requires name+hash+license recorded per judge version at pinning time; cannot be
-    checked without network access to the model hub and the license text.
+  question: Does the Qwen3.8-class model's license permit commercial/certification use, and which 
+    official Q8 quant is the right pin? Delta §2 requires name+hash+license recorded per judge 
+    version at pinning time; cannot be checked without network access to the model hub and the 
+    license text.
   found_by: delta01-audit
   found_at: '2026-12-04'
+
 - module: src/sentinel/vault.py
-  question: 'age keyfile mechanics are undecided: is the age binary present on customer install media, how does
-    the analyst enter the passphrase (prompt vs AGE_PASSPHRASE-style env, which upstream age does not support for
-    -p), and when does KMS replace keyfiles? Delta §6B/E.3; needs a product decision before the day-4 RBAC demo.'
+  question: 'age keyfile mechanics are undecided: is the age binary present on customer install media,
+    how does the analyst enter the passphrase (prompt vs AGE_PASSPHRASE-style env, which upstream age
+    does not support for -p), and when does KMS replace keyfiles? Delta §6B/E.3; needs a product decision
+    before the day-4 RBAC demo.'
   found_by: delta01-audit
   found_at: '2026-12-04'
