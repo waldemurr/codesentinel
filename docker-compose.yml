@@ -1,5 +1,6 @@
 # Local judge: llama.cpp server with a GGUF model you download yourself (check the model license).
-# Put the file in ./models and set MODEL. CPU-only is fine for the pilot; expect seconds per call.
+# Put the file in ./models and set MODEL. Judge hardware: RTX 5090 (CUDA) per delta; CPU is a
+# documented degraded mode only. Image is pinned by digest in tools.lock.yaml (B12).
 services:
   judge:
     image: ghcr.io/ggml-org/llama.cpp:server
@@ -7,3 +8,29 @@ services:
     volumes: ["./models:/models:ro"]
     ports: ["127.0.0.1:8080:8080"]
     network_mode: bridge
+
+  # Scan container (delta §6B): physically no network, read-only rootfs, writable tmpfs scratch
+  # only, no capabilities, no privilege escalation, core dumps disabled. One archive per run;
+  # --rm discards the container afterwards (per-archive teardown). Run via:
+  #   docker compose run --rm scan /in/<archive-or-dir>
+  # or scripts/scan_container.sh, which enforces the same flags from the CLI.
+  scan:
+    build: .
+    image: sentinel:scan
+    network_mode: none
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges"]
+    tmpfs:
+      - /work:size=3g,mode=0700,uid=10001,gid=10001   # uid matches the image's `scanner` user
+    ulimits:
+      core: 0
+    volumes:
+      - "${SENTINEL_IN_DIR:-/srv/sentinel/incoming}:/in:ro"
+      - "${SENTINEL_OUT_DIR:-/srv/sentinel/out}:/out"
+    environment:
+      - SENTINEL_VAULT_DB=/work/vault.sqlite3   # vault lives on tmpfs; wiped with the container
+      - TMPDIR=/work                            # read-only rootfs: scratch only on tmpfs (also keeps
+                                                # the scanner's raw report file inside the wiped tmpfs)
+    command: ["scan", "/in", "--out", "/out/report", "--scanner", "builtin"]  # smoke floor; pinned
+                                                # scanner binaries are baked in at install time
