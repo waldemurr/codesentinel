@@ -23,7 +23,8 @@ else
   echo "error: $TARGET is neither a directory nor a file" >&2; exit 2
 fi
 
-OUT_DIR=$(mktemp -d /srv/sentinel/out.XXXXXX 2>/dev/null || mktemp -d)
+OUT_DIR=${SENTINEL_OUT_DIR:-$(mktemp -d /srv/sentinel/out.XXXXXX 2>/dev/null || mktemp -d)}
+mkdir -p "$OUT_DIR"
 
 # Delta §6B extraction-container flags: no network, read-only rootfs, all caps dropped,
 # no privilege escalation, tmpfs scratch only, core dumps disabled, per-archive teardown.

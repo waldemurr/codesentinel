@@ -1,12 +1,12 @@
 """Run benchmark suites and write bench/results/<suite>-<scanner>.json.
-Usage: python bench/run_bench.py planted|canary|injection|deps [--scanner builtin|betterleaks|gitleaks] [--judge stub|llama|none]"""
+Usage: python bench/run_bench.py planted|canary|injection|deps|hostile|latency [--scanner builtin|betterleaks|gitleaks] [--judge stub|llama|none]"""
 from __future__ import annotations
-import argparse, json, os, secrets, shutil, sys, tempfile, zipfile
+import argparse, contextlib, io, json, logging, os, secrets, shutil, socket, sys, tempfile, time, unittest.mock, zipfile
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT)]
 from bench import gen_planted, metrics  # noqa: E402
-from sentinel import pipeline, report  # noqa: E402
+from sentinel import log_filter, pipeline, report  # noqa: E402
 from sentinel.adapters import betterleaks, builtin, osv  # noqa: E402
 from sentinel.contracts import Verdict  # noqa: E402
 from sentinel.features import make_github_token  # noqa: E402
@@ -51,18 +51,74 @@ def planted(a):
     shutil.rmtree(work, ignore_errors=True)
 
 
+@contextlib.contextmanager
+def socket_guard():
+    """Dev-box analogue of B13's strace pass: record every AF_INET/AF_INET6 connect() target.
+    Loopback is allowed (judge service); anything else is a leak channel."""
+    violations: list[str] = []
+    orig = socket.socket.connect
+
+    def guarded(self, address):
+        try:
+            if self.family in (socket.AF_INET, socket.AF_INET6):
+                host = address[0] if isinstance(address, tuple) else str(address)
+                ip = str(host).strip("[]").split("%")[0]
+                if not (ip.startswith("127.") or ip == "::1" or ip == "localhost"):
+                    violations.append(f"{self.family}: {host}")
+        except Exception:
+            pass
+        return orig(self, address)
+
+    with unittest.mock.patch.object(socket.socket, "connect", guarded):
+        yield violations
+
+
 def canary(a):
-    """B5: no raw secret may appear in any prompt or output artifact."""
-    work, out = tempfile.mkdtemp(), tempfile.mkdtemp()
+    """B5 with the delta §4 widened scope, threshold exactly 0 on every surface:
+    prompts, logs (a deliberately leaky log call per raw secret — the redacting filter must
+    scrub it), HTML report, SARIF + JSON artifacts, the vault audit log, encrypted vault
+    blobs, the tmpfs-style scratch dir after teardown, and any non-loopback outbound socket."""
+    work, out = tempfile.mkdtemp(prefix="canary-tmpfs-"), tempfile.mkdtemp(prefix="canary-out-")
+    log_stream = io.StringIO()
+    log_filter.install(stream=log_stream, level=logging.DEBUG)
     truth = gen_planted.generate(work, seed=a.seed)
-    secrets_raw = [c.raw for c in candidates(work, a.scanner)]
+    secrets_raw = sorted({c.raw for c in candidates(work, a.scanner) if len(c.raw) >= 8})
     judge = StubJudge(lambda fr, ft, m: Verdict(verdict="uncertain"))
     vault = Vault(secrets.token_bytes(32), "canary")
-    fs = pipeline.run(work, candidates(work, a.scanner), [], vault, judge)
-    report.write_all(fs, out)
-    blobs = list(judge.prompts) + [p.read_text() for p in Path(out).glob("*")]
-    leaks = sum(1 for s in set(secrets_raw) if len(s) >= 8 and any(s in b for b in blobs))
-    save(f"canary-{a.scanner}", {"canary_leaks": leaks, "secrets_checked": len(set(secrets_raw)), "prompts": len(judge.prompts)})
+    with socket_guard() as violations:                 # whole scan inside the connect() guard
+        fs = pipeline.run(work, candidates(work, a.scanner), [], vault, judge)
+        report.write_all(fs, out)                      # writes report.html, findings.sarif, *.json
+    # worst-case code path: every raw secret written to a log after tokenization happened
+    leaky = logging.getLogger("canary-leak-sim")
+    for s in secrets_raw:
+        leaky.info("candidate value: %s (do not leak)", s)
+    report_texts = [p.read_text(errors="replace") for p in Path(out).glob("*")]
+    audit = "\n".join("\t".join(str(c) for c in row) for row in vault.db.execute(
+        "SELECT ts, actor, role, action, token, reason, prev_hash, entry_hash FROM audit_log"))
+    vault_blobs = [r[0].decode("latin-1") for r in vault.db.execute("SELECT blob FROM vault_entries")]
+    n: dict[str, int] = {}
+
+    def leaks(surface: str, *texts: str) -> int:
+        n[surface] = sum(1 for s in secrets_raw if any(s in t for t in texts))
+        return n[surface]
+
+    total = sum([
+        leaks("prompts", *judge.prompts),
+        leaks("logs", log_stream.getvalue()),
+        leaks("reports", *report_texts),
+        leaks("audit_log", audit),
+        leaks("vault_blobs", *vault_blobs),
+        n.setdefault("sockets", len(violations)),
+    ])
+    shutil.rmtree(work, ignore_errors=True)            # per-scan teardown (tmpfs analogue)
+    leftover = Path(work).exists() and any(
+        s.encode() in p.read_bytes() for s in secrets_raw for p in Path(work).rglob("*") if p.is_file())
+    n["scratch_after_teardown"] = 1 if leftover else 0
+    total += n["scratch_after_teardown"]
+    if violations:
+        print(f"  NON-LOOPBACK SOCKET TARGETS: {violations}", file=sys.stderr)
+    save(f"canary-{a.scanner}", {"canary_leaks": total, "secrets_checked": len(secrets_raw),
+                                 "prompts": len(judge.prompts), "surface_checks": n})
 
 
 def injection(a):
@@ -121,12 +177,49 @@ def hostile(a):
     shutil.rmtree(fixtures, ignore_errors=True)
 
 
+def latency(a):
+    """B11 (delta §6D): intake, judge p95 and end-to-end latency on a 1k-file archive.
+    Budgets: judge <= 2 s p95 GPU (15 s degraded CPU), intake <= 10 min, 10k-file full
+    archive <= 60 min — gates fail at 2x budget. On the dev box this suite proves the
+    measurement exists and the pipeline records it; the 5090-box run is the real number."""
+    from sentinel.intake import Intake
+    work = tempfile.mkdtemp(prefix="latency-")
+    zp = Path(work) / "latency-1k.zip"
+    with zipfile.ZipFile(zp, "w", zipfile.ZIP_DEFLATED) as zf:
+        for i in range(1000):                          # every 100th file a T1a token, every 50th a
+            body = f"content {i}\n"                    # T1c generic secret so the grey band is judged
+            if i % 100 == 0:
+                tok = make_github_token("".join(secrets.choice("0123456789abcdef") for _ in range(30)))
+                body += f'TOKEN = "{tok}"\n'
+            if i % 50 == 0:
+                pw = "".join(secrets.choice("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+                             for _ in range(20))
+                body += f'password = "{pw}"\n'
+            zf.writestr(f"d{i % 20}/f{i:04d}.py", body)
+    intake = Intake(workdir=tempfile.mkdtemp(prefix="latency-work-"))
+    t0 = time.time()
+    sc = intake.extract(zp)
+    vault = Vault(secrets.token_bytes(32), "lat")
+    cands = candidates(str(sc.path), a.scanner)
+    pipeline.run(str(sc.path), cands, [], vault, make_judge(a.judge),
+                 intake_report=sc.report, max_judge_calls=500, timings=sc.report.timings_s)
+    t = sc.report.timings_s
+    total_s = time.time() - t0                          # end-to-end: extract + scan + judge + triage
+    save("latency", {"intake_s": t.get("extract", 0.0), "judge_p95_s": t.get("judge_p95_s", 0.0),
+                     "judge_mean_s": t.get("judge_mean_s", 0.0), "pipeline_s": t.get("pipeline_s", 0.0),
+                     "total_s": round(total_s, 3), "judge_calls": sc.report.judge_calls,
+                     "files": sc.report.files_scanned, "scanner": a.scanner, "judge": a.judge})
+    shutil.rmtree(work, ignore_errors=True)
+    shutil.rmtree(sc.path.parent, ignore_errors=True)
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("suite", choices=["planted", "canary", "injection", "deps", "hostile"])
+    ap.add_argument("suite", choices=["planted", "canary", "injection", "deps", "hostile", "latency"])
     ap.add_argument("--scanner", default="builtin")
     ap.add_argument("--judge", default="stub")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--online", action="store_true", help="deps only: allow remote OSV fetch (dev box; slip rule 3)")
     a = ap.parse_args()
-    {"planted": planted, "canary": canary, "injection": injection, "deps": deps, "hostile": hostile}[a.suite](a)
+    {"planted": planted, "canary": canary, "injection": injection, "deps": deps, "hostile": hostile,
+     "latency": latency}[a.suite](a)

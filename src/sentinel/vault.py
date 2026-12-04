@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib, hmac, os, secrets, sqlite3, time
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from . import log_filter
 
 GENESIS = "0" * 64
 KEYFILE_MAGIC = b"SENTINEL-KEY-1\n"
@@ -42,6 +43,8 @@ class Vault:
         self.db.executescript(SCHEMA)
         self._migrate_legacy()
         self._cache: dict[str, str] = {}
+        self._raw_tokens: dict[str, str] = {}   # raw -> token, memory only (never persisted)
+        log_filter.register(self)               # logs are redacted against every live vault (Q-003)
 
     def _migrate_legacy(self) -> None:
         """Pre-RBAC audit_log rows (no role/hash columns): add the columns and chain them
@@ -107,7 +110,16 @@ class Vault:
                         (token, self.scan_id, nonce, blob, h, now, now + self.ttl_s))
         self.db.commit()
         self._cache[h] = token
+        self._raw_tokens[raw] = token
         return token
+
+    def redact(self, text: str) -> str:
+        """Replace every secret this vault has seen with its WORKING_* token. Used by the
+        log filter (Q-003): plaintext can reach a sink only via a code path that skipped us."""
+        for raw, token in list(self._raw_tokens.items()):
+            if raw and raw in text:
+                text = text.replace(raw, token)
+        return text
 
     def redact_line(self, line: str, secrets_in_line: list[str]) -> str:
         for s in sorted(set(secrets_in_line), key=len, reverse=True):

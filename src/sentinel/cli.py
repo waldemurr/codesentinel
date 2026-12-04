@@ -1,7 +1,8 @@
 from __future__ import annotations
-import argparse, getpass, hashlib, os, secrets, shutil, stat, sys, tempfile
-from . import intake as intake_mod, kev as kevmod, pipeline, policy, report
-from .adapters import betterleaks, builtin, osv
+import argparse, getpass, hashlib, os, secrets, shutil, stat, sys, tempfile, time
+from pathlib import Path
+from . import content as content_mod, intake as intake_mod, kev as kevmod, log_filter, modes, pipeline, policy, report
+from .adapters import betterleaks, builtin, osv, presidio
 from .judge import LlamaCppJudge
 from .vault import (ROLES, ROLE_CAN_READ_AUDIT, ROLE_CAN_RESTORE,
                     Vault, decrypt_keyfile, encrypt_keyfile, generate_key)
@@ -31,26 +32,84 @@ def _scan_key() -> bytes:
 
 
 def cmd_scan(a) -> int:
+    t_start = time.time()
     vault = Vault(_scan_key(), scan_id=secrets.token_hex(3), db=os.environ.get("SENTINEL_VAULT_DB", ":memory:"))
     intake = intake_mod.Intake(workdir=tempfile.mkdtemp(prefix="sentinel-intake-"),
                                limits=intake_mod.DEFAULT_LIMITS)
     scan_dir = intake.extract(a.path)                  # the only way in (delta §5); quarantines on rejection
     rep = scan_dir.report
-    cands = builtin.scan(str(scan_dir.path)) if a.scanner == "builtin" \
-        else betterleaks.scan(str(scan_dir.path), binary=a.scanner)
+    src = Path(a.path)
+    subset: set[str] | None = None                     # None == full mode: scan the whole tree
+    state: dict = {"archives": {}, "repos": {}}
+    st_path = modes.state_path(a.out, getattr(a, "state", None))
+    tree: dict[str, str] | None = None
+    if not rep.rejected:                               # a rejected archive never diffs or records
+        if a.mode != "full":                           # full scans everything but still records state,
+            state = modes.load_state(st_path)          # so an hourly incremental after a weekly full
+        if a.mode == "incremental":                    # diffs against what the full run actually saw
+            tree = modes.tree_hashes(scan_dir.path)
+            if src.is_file():
+                subset = modes.incremental_archive(state, src.name, rep.archive_sha256, tree)
+            else:
+                subset = modes.incremental_dir(state, str(src.resolve()), tree)
+        elif a.mode == "history":
+            if src.is_file():
+                print("error: --mode history requires a git checkout (directory input)", file=sys.stderr)
+                return 2
+            repo_key = str(src.resolve())
+            last = state["repos"].get(repo_key, {}).get("last_scan_commit")
+            subset, head = modes.history_files(src, last)
+    if subset is not None and not subset and not rep.rejected:
+        if a.mode == "incremental":
+            (modes.record_archive(state, src.name, rep.archive_sha256, tree) if src.is_file()
+             else modes.record_dir(state, str(src.resolve()), tree or {}))
+            modes.save_state(st_path, state)
+        elif a.mode == "history":
+            modes.record_dir(state, repo_key, {}, modes.git_head(src))
+            modes.save_state(st_path, state)
+        report.write_all([], a.out, intake=rep)
+        print(f"{a.mode}: 0 changed files; nothing to scan -> {a.out}/", file=sys.stderr)
+        return 0
+    root = scan_dir.path
+    if subset is not None:                             # stage only the changed files, same rel layout
+        root = scan_dir.path.parent / (scan_dir.path.name + ".changed")
+        for rel in sorted(subset):
+            f = scan_dir.path / rel
+            if f.is_file():
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(f, root / rel)
+    cands = builtin.scan(str(root)) if a.scanner == "builtin" \
+        else betterleaks.scan(str(root), binary=a.scanner)
+    if a.pii:
+        cands += presidio.scan(str(root))   # T2 over the content subset; loud if [pii] extra missing
     deps = osv.scan(str(scan_dir.path)) if a.deps else []   # offline against feeds/; fails loudly without the mirror
     if a.deps:
         kevmod.enrich(deps, kevmod.load(a.kev))
     judge = LlamaCppJudge(a.judge_url) if a.judge == "llama" else None
     findings = pipeline.run(str(scan_dir.path), cands, deps, vault, judge,
-                            intake_report=rep, max_judge_calls=policy.max_judge_calls(a.policy))
-    report.write_all(findings, a.out, intake=rep)
+                            intake_report=rep, max_judge_calls=policy.max_judge_calls(a.policy),
+                            timings=rep.timings_s)   # B11: judge/pipeline latency lands in the report (Q-018)
+    if not rep.rejected:                               # advance the state only after a completed scan
+        if a.mode != "history":
+            tree = tree or modes.tree_hashes(scan_dir.path)
+            (modes.record_archive(state, src.name, rep.archive_sha256, tree) if src.is_file()
+             else modes.record_dir(state, str(src.resolve()), tree))
+        else:
+            modes.record_dir(state, repo_key, {}, head)
+        modes.save_state(st_path, state)
+    if subset is not None and root != scan_dir.path:
+        shutil.rmtree(root, ignore_errors=True)        # staged tree is scratch, same as the extract
+    dep_coverage = content_mod.detect_dependency_ecosystems(scan_dir.path)
+    dep_coverage["deps_requested"] = bool(a.deps)
+    rep.timings_s["total_s"] = round(time.time() - t_start, 3)   # B11 end-to-end budget input
+    report.write_all(findings, a.out, intake=rep, dep_coverage=dep_coverage)
     shutil.rmtree(scan_dir.path, ignore_errors=True)   # teardown: extracted tree wiped after scan
     code, counts = policy.decide(findings, policy.load(a.policy), a.branch)
     verdict = f"REJECTED: {rep.reject_reason}" if rep.rejected else f"{len(findings)} findings"
-    print(f"{verdict} -> {a.out}/ ; intake(files={rep.files_scanned}, skipped={rep.files_skipped_oversize}, "
-          f"symlinks={rep.symlinks_seen}, nested={rep.nested_archives}, judge_calls={rep.judge_calls}); "
-          f"actions: {counts}", file=sys.stderr)
+    subset_note = f", subset={len(subset)} file(s)" if subset is not None else ""
+    print(f"{verdict} -> {a.out}/ ; mode={a.mode}{subset_note}; intake(files={rep.files_scanned}, "
+          f"skipped={rep.files_skipped_oversize}, symlinks={rep.symlinks_seen}, nested={rep.nested_archives}, "
+          f"judge_calls={rep.judge_calls}); actions: {counts}", file=sys.stderr)
     return 2 if rep.rejected else code
 
 
@@ -138,10 +197,15 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--out", default="sentinel-out")
     s.add_argument("--scanner", choices=["betterleaks", "gitleaks", "builtin"], default="betterleaks")
     s.add_argument("--deps", action="store_true", help="run OSV-Scanner offline against feeds/")
+    s.add_argument("--pii", action="store_true", help="run the Presidio T2 PII detector over the content subset (needs the [pii] extra)")
     s.add_argument("--judge", choices=["none", "llama"], default="none")
     s.add_argument("--judge-url", default="http://127.0.0.1:8080")
     s.add_argument("--policy")
     s.add_argument("--branch", default="feature")
+    s.add_argument("--mode", choices=["full", "incremental", "history"], default="full",
+                   help="incremental: content-hash state, rescan of an unmodified archive scans 0 files; "
+                        "history: git diff since last_scan_commit (directory inputs only)")
+    s.add_argument("--state", help="scan-state file (default <out>/.sentinel_state.json; full mode ignores it)")
     s.add_argument("--kev", default="feeds/kev.json", help="local KEV mirror file (feeds/, fail-loud when --deps)")
     s.set_defaults(fn=cmd_scan)
 
@@ -172,6 +236,8 @@ def main(argv: list[str] | None = None) -> int:
     ay.set_defaults(fn=cmd_audit_verify)
 
     a = ap.parse_args(argv)
+    log_filter.install(level=os.environ.get("SENTINEL_LOG_LEVEL", "WARNING"))  # Q-003: every sink redacted
+    log_filter.disable_core_dumps()        # container sets ulimit -c 0; this covers host runs
     return a.fn(a)
 
 

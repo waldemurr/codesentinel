@@ -17,3 +17,9 @@ hostile:
   benign_1k_scanned: {min: 1}           # benign 1k-file archive scans end-to-end
 deps-osv:
   deps_recall: {min: 1.0}               # B8
+latency:
+  intake_s: {max: 1200}                 # B11: intake <= 10 min budget, fail at 2x
+  judge_p95_s: {max: 4.0}               # B11: judge <= 2 s p95 on the 5090, fail at 2x
+                                        # (CPU degraded budget 15 s: re-run with --judge llama and
+                                        # re-baseline on the scan box; dev-box stub measures ~0)
+  total_s: {max: 7200}                  # B11: 10k-file archive <= 60 min end-to-end, fail at 2x

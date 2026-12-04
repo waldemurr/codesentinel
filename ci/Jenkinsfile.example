@@ -1,0 +1,18 @@
+// Optional Jenkins step (delta day 10, Q-021): a pipeline stage for customers running
+// Jenkins on the scan box. Same shell entrypoint as cron and GitLab — one code path.
+pipeline {
+    agent { label 'sentinel-scan-box' }      // no internet egress on this node
+    stages {
+        stage('sentinel-scan') {
+            steps {
+                sh 'ci/sentinel-scan.sh --input "${WORKSPACE}" --mode "${SENTINEL_MODE:-incremental}"'
+            }
+        }
+    }
+    post {
+        always {
+            archiveArtifacts artifacts: 'sentinel-out/**/report.html, sentinel-out/**/findings.sarif',
+                             allowEmptyArchive: true
+        }
+    }
+}

@@ -1,3 +1,9 @@
-[{"package":"requests","version":"2.19.0","cve":"CVE-2018-18074"},
- {"package":"PyYAML","version":"5.3","cve":"CVE-2020-14343"},
- {"package":"lodash","version":"4.17.15","cve":"CVE-2020-8203"}]
+[{"package":"requests","version":"2.19.0","cve":"CVE-2018-18074","ecosystem":"PyPI"},
+ {"package":"pyyaml","version":"5.3","cve":"CVE-2020-14343","ecosystem":"PyPI"},
+ {"package":"lodash","version":"4.17.15","cve":"CVE-2020-8203","ecosystem":"npm"},
+ {"package":"time","version":"0.1.43","cve":"CVE-2020-26235","ecosystem":"crates.io"},
+ {"package":"chrono","version":"0.4.19","cve":null,"ecosystem":"crates.io"},
+ {"package":"github.com/dgrijalva/jwt-go","version":"3.2.0+incompatible","cve":"CVE-2020-26160","ecosystem":"Go"},
+ {"package":"golang.org/x/text","version":"0.3.0","cve":"CVE-2020-14040","ecosystem":"Go"},
+ {"package":"guzzlehttp/guzzle","version":"6.5.2","cve":"CVE-2022-31090","ecosystem":"Packagist"},
+ {"package":"org.apache.commons:commons-text","version":"1.9","cve":"CVE-2022-42889","ecosystem":"Maven"}]

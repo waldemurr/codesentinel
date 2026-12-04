@@ -1,6 +1,6 @@
 """Scan -> redact -> judge grey zone -> triage. Raw secrets exist only inside this function's scope."""
 from __future__ import annotations
-import hashlib, os, re
+import hashlib, os, re, time
 from pathlib import Path
 from .contracts import Candidate, Finding, IntakeReport, Location
 from .features import extract
@@ -56,15 +56,29 @@ def build_findings(root: str, cands: list[Candidate], vault: Vault, judge: Judge
                         "language": os.path.splitext(path)[1].lstrip(".") or "none"}
                 if call_counter is not None:
                     call_counter["calls"] = call_counter.get("calls", 0) + 1
-                f = apply_verdict(f, judge.decide(redacted, feats, meta))
+                t0 = time.time()                       # B11: judge latency measured per call (Q-018)
+                verdict = judge.decide(redacted, feats, meta)
+                if call_counter is not None:
+                    call_counter.setdefault("durations", []).append(time.time() - t0)
+                f = apply_verdict(f, verdict)
             findings.append(f)
     return findings
 
 
 def run(root: str, cands: list[Candidate], dep_findings: list[Finding], vault: Vault, judge: Judge | None,
-        intake_report: IntakeReport | None = None, max_judge_calls: int | None = None) -> list[Finding]:
+        intake_report: IntakeReport | None = None, max_judge_calls: int | None = None,
+        timings: dict | None = None) -> list[Finding]:
+    t0 = time.time()
     counter = {"calls": 0, "max": max_judge_calls or DEFAULT_MAX_JUDGE_CALLS} if judge else None
     fs = build_findings(root, cands, vault, judge, call_counter=counter) + dep_findings
     if intake_report is not None and counter is not None:
         intake_report.judge_calls = counter["calls"]
-    return rank(cluster(fs))
+    ranked = rank(cluster(fs))
+    if timings is not None:                            # B11 (Q-018): budgets fail at 2x in gates
+        timings["pipeline_s"] = round(time.time() - t0, 3)
+        durs = (counter or {}).get("durations") or []
+        if durs:
+            s = sorted(durs)
+            timings["judge_p95_s"] = round(s[min(len(s) - 1, int(0.95 * (len(s) - 1)))], 3)
+            timings["judge_mean_s"] = round(sum(durs) / len(durs), 3)
+    return ranked

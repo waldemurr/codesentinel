@@ -59,3 +59,28 @@ def test_kev_load_reads_mirror(tmp_path):
     p = tmp_path / "kev.json"
     p.write_text('{"vulnerabilities": [{"cveID": "CVE-2026-0001"}, {"cveID": "CVE-2026-0003"}]}')
     assert kev.load(p) == {"CVE-2026-0001", "CVE-2026-0003"}
+
+
+FIXTURE_BY_ECO = {"PyPI": "requirements.txt", "npm": "package-lock.json", "Go": "go.mod",
+                  "crates.io": "Cargo.lock", "Packagist": "composer.lock", "Maven": "pom.xml"}
+DEPS = Path(__file__).resolve().parents[1] / "bench" / "fixtures" / "deps"
+
+
+def test_expected_entries_are_present_in_their_fixtures():
+    """Q-019: every expected advisory must exist verbatim in a fixture manifest, so the B8
+    recall gate exercises a real parse, never a phantom. Verified live against OSV on
+    2026-12-04 (osv-scanner 2.7.1 --online: 9/9)."""
+    expected = json.loads((DEPS / "expected.json").read_text())
+    assert len(expected) >= 9 and {e["ecosystem"] for e in expected} == set(FIXTURE_BY_ECO)
+    for e in expected:
+        text = (DEPS / FIXTURE_BY_ECO[e["ecosystem"]]).read_text()
+        pkg = e["package"].split("/")[-1].split(":")[-1]      # shortest unique name fragment
+        ver = e["version"].lstrip("v")
+        # PyPI names are case-insensitive (PyYAML == pyyaml); scanner output is normalized
+        assert pkg.lower() in text.lower() and ver in text, (e, FIXTURE_BY_ECO[e["ecosystem"]])
+
+
+def test_expected_json_is_wellformed():
+    for e in json.loads((DEPS / "expected.json").read_text()):
+        assert set(e) >= {"package", "version", "cve", "ecosystem"}
+        assert e["cve"] is None or e["cve"].startswith("CVE-")

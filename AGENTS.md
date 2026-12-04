@@ -22,21 +22,22 @@ scan -> adapters (Betterleaks | builtin | OSV) -> Candidate/Finding
 
 | Path | Purpose |
 |---|---|
-| `src/sentinel/` | Core package: `cli.py`, `pipeline.py`, `vault.py`, `judge.py`, `triage.py`, `policy.py`, `features.py`, `contracts.py`, `report.py`, `kev.py` |
-| `src/sentinel/adapters/` | Scanner adapters: `builtin.py` (smoke-test floor), `betterleaks.py`, `osv.py`, `common.py` |
-| `bench/` | Benchmark suites (B-numbers match the research report), `gates.yaml` thresholds, `baselines/` (signed) |
-| `scripts/` | `fetch_tools.py` (TOFU binary pinning), `fetch_creddata.sh`, `ledger_check.py`, `ledger_edit.py`, `clean_ledger.py`, `check_baseline_signed.sh` |
-| `docs/` | Research report, revision deltas, `quality/ledger.yaml` (quality ledger) |
-| `tests/` | pytest suites (`test_core.py`, `test_bench.py`) |
-| `tools.lock.yaml` | Pinned scanner versions + SHA-256 (fill in on day 1, then `python scripts/fetch_tools.py --record`) |
-| `docker-compose.yml` | Local llama.cpp judge service (CPU-only, port 127.0.0.1:8080) |
+| `src/sentinel/` | Core package: `cli.py`, `pipeline.py`, `vault.py`, `judge.py`, `triage.py`, `policy.py`, `features.py`, `contracts.py`, `report.py`, `kev.py`, `intake.py` (hostile-archive intake, delta §5), `content.py` (T2 content subset + excludes + dep-ecosystem detection), `modes.py` (`--mode full\|incremental\|history`), `log_filter.py` (log redaction, Q-003) |
+| `src/sentinel/adapters/` | Scanner adapters: `builtin.py` (smoke-test floor), `betterleaks.py`, `osv.py`, `presidio.py` (T2 PII, optional `[pii]` extra), `common.py` |
+| `bench/` | Benchmark suites (B3-B6, B8, B11 latency, B14 hostile — B-numbers match the delta), `gates.yaml` thresholds, `baselines/` (signed) |
+| `scripts/` | `fetch_tools.py` (TOFU pinning: binaries + image digest + model hash), `fetch_creddata.sh`, `fetch_feeds.py`, `scan_container.sh`, `check_no_network.sh`, `ledger_check.py`, `ledger_edit.py`, `clean_ledger.py`, `check_baseline_signed.sh` |
+| `ci/` | Self-hosted CI (delta day 10): `sentinel-scan.sh` entrypoint, `crontab.example` (hourly incremental / weekly full), optional GitLab include + Jenkins step |
+| `docs/` | Research report, revision deltas, `quality/ledger.yaml` (quality ledger), `process.md` (finding lifecycle + roles) |
+| `tests/` | pytest suites (`test_core.py`, `test_bench.py`, `test_intake.py`, `test_rbac.py`, `test_offline.py`, `test_feeds.py`, `test_pinning.py`, `test_container.py`, `test_log_filter.py`, `test_modes.py`, `test_presidio.py`, `test_report.py`, `test_ci.py`) |
+| `tools.lock.yaml` | Pinned scanner versions + SHA-256 (+ `asset_sha256` vendor checksums, llama.cpp digest, model GGUF entry); verify with `python scripts/fetch_tools.py --verify-only` |
+| `docker-compose.yml` | llama.cpp judge (CUDA variant pinned by digest, port 127.0.0.1:8080) + hardened `scan` service (network none, read-only, tmpfs, core=0) |
 
 ## Commands
 
 ```bash
 make install          # pip install -e '.[dev]'
 make test             # pytest -q
-make bench            # offline suites (B3-B6) with builtin scanner + gates
+make bench            # offline suites (B3-B6, B11, B14) with builtin scanner + gates
 make bench-tools SCANNER=betterleaks   # same suites with a real scanner (needs bin/ on PATH)
 make bench-deps       # B8: OSV fixtures (needs osv-scanner + network/OSV mirror)
 make baseline         # copy bench/results/*.json to bench/baselines/
@@ -49,7 +50,9 @@ Run a single test: `pytest -q tests/test_core.py::test_name`
 ## Hard rules (do not break)
 
 1. **Never put raw secrets in prompts, reports, or logs.** The Vault redacts tokens before the
-   judge sees anything. The canary suite (B5) asserts 0 raw secrets in prompts or report files.
+   judge sees anything; `log_filter.RedactingFilter` scrubs every log sink. The canary suite (B5)
+   asserts 0 raw secrets across prompts, logs, HTML/SARIF/JSON reports, the audit log, encrypted
+   vault blobs, post-teardown scratch and any non-loopback socket (delta §4 scope).
    If you add a code path that touches candidate values, route it through the Vault.
 2. **T1a findings are immune to the judge.** Only T1b/T1c grey-zone findings may be sent to the
    model. Do not change this policy without a ledger entry.

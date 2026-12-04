@@ -1,0 +1,14 @@
+# Optional GitLab CI include (delta day 10, Q-021): self-hosted runners only.
+# The customer's GitLab instance calls the same shell entrypoint as cron — one code path.
+# Usage in the customer's .gitlab-ci.yml:
+#   include:
+#     - local: 'ci/gitlab-ci.include.yml'
+sentinel-scan:
+  tags: [sentinel-scan-box]          # runner on the scan box (no internet egress)
+  stage: test
+  script:
+    - ci/sentinel-scan.sh --input "$CI_PROJECT_DIR" --mode "${SENTINEL_MODE:-incremental}"
+  artifacts:
+    when: always
+    paths: [sentinel-out/report.html, sentinel-out/findings.sarif]
+    expire_in: 30 days

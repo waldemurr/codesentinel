@@ -3,7 +3,7 @@
 # with --network none (see docker-compose.yml service `scan` / scripts/scan_container.sh).
 # strace is included only for the once-per-release B13 verification
 # (scripts/check_no_network.sh); the scan path itself never needs it.
-FROM python:3.12-slim
+FROM python:3.13-slim
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends strace \

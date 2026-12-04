@@ -1,0 +1,19 @@
+# CodeSentinel cron (delta day 10, Q-021) — install with:
+#   crontab ci/crontab.example        (or merge the lines into an existing crontab)
+#
+# Scan box conventions (delta §6B): /srv/sentinel/incoming is the archive drop share;
+# reports land under SENTINEL_OUT_ROOT; logs under SENTINEL_LOG_ROOT. Incremental runs
+# key off the state file in the report dir, so hourly rescans of unmodified archives
+# scan 0 files; the weekly full refreshes the state baseline.
+
+SENTINEL_OUT_ROOT=/srv/sentinel/out
+SENTINEL_LOG_ROOT=/var/log/sentinel
+
+# Hourly: incremental rescan of the incoming share (unmodified archives scan 0 files).
+17 * * * *  redfox  ci/sentinel-scan.sh --input /srv/sentinel/incoming --mode incremental
+
+# Weekly: full rescan (also refreshes the incremental state baseline).
+3 4 * * 1   redfox  ci/sentinel-scan.sh --input /srv/sentinel/incoming --mode full
+
+# Monthly: git checkouts in /srv/git are scanned in history mode (diff since last_scan_commit).
+0 5 1 * *   redfox  ci/sentinel-scan.sh --input /srv/git/customer-repo --mode history
