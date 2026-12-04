@@ -18,9 +18,7 @@ trap 'rm -rf "$IN_DIR"' EXIT
 if [ -d "$TARGET" ]; then
   cp -r "$TARGET/." "$IN_DIR/target"      # scan a copy: the original is never opened by the container
 elif [ -f "$TARGET" ]; then
-  cp "$TARGET" "$IN_DIR/target"
-  echo "NOTE: archive intake (safe extractor, limits, IntakeReport) is Q-001 — archives are " \
-       "copied but not yet safely extracted; the scan container still runs with no network." >&2
+  cp "$TARGET" "$IN_DIR/target"           # archives go through Intake inside the container (B14)
 else
   echo "error: $TARGET is neither a directory nor a file" >&2; exit 2
 fi

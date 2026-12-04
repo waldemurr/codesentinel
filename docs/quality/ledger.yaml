@@ -44,7 +44,9 @@ findings:
     pipeline.py consumes plain paths; nothing downstream consumes an IntakeReport.
 
     '
-  status: open
+  status: fix-proposed
+  fix_commit: 50aaaf5
+  test: 'tests/test_intake.py::test_zip_path_traversal_member_rejects_archive + bench/run_bench.py hostile (B14: 8/8 fixtures match manifest, verified live)'
   found_by: delta01-audit
   found_at: '2026-12-04'
 - id: Q-002
@@ -64,7 +66,9 @@ findings:
     cli.py scans directly on the host filesystem, so no physical leak channel exists to prove absent.
 
     '
-  status: open
+  status: fix-proposed
+  fix_commit: d1ccfcb
+  test: 'tests/test_container.py::test_container_build_and_smoke_scan + scripts/check_no_network.sh (verified live: zero AF_INET/AF_INET6 connect)'
   found_by: delta01-audit
   found_at: '2026-12-04'
 - id: Q-003
@@ -100,7 +104,9 @@ findings:
     update box by scripts/fetch_feeds.py; scan box reads only local feeds."
 
     '
-  status: open
+  status: fix-proposed
+  fix_commit: dd35cd2
+  test: 'tests/test_feeds.py::test_verify_passes_untouched_mirror_and_fails_on_tamper'
   found_by: delta01-audit
   found_at: '2026-12-04'
 - id: Q-005
@@ -120,7 +126,9 @@ findings:
     container network removed ... a deliberate feed-fetch attempt inside a scan fails loudly".
 
     '
-  status: open
+  status: fix-proposed
+  fix_commit: dd35cd2
+  test: 'tests/test_offline.py::test_scan_offline_fails_loudly_without_mirror'
   found_by: delta01-audit
   found_at: '2026-12-04'
 - id: Q-006
@@ -139,7 +147,9 @@ findings:
     "auditor can read and chain-verify the log".
 
     '
-  status: open
+  status: fix-proposed
+  fix_commit: 5b089bb
+  test: 'tests/test_rbac.py::test_chain_detects_tampering'
   found_by: delta01-audit
   found_at: '2026-12-04'
 - id: Q-007
@@ -157,7 +167,9 @@ findings:
     analyst restore -> audit row with role + reason verbatim, auditor read-only + chain verify.
 
     '
-  status: open
+  status: fix-proposed
+  fix_commit: 5b089bb
+  test: 'tests/test_rbac.py::test_cli_restore_role_enforcement_and_audit'
   found_by: delta01-audit
   found_at: '2026-12-04'
 - id: Q-008
@@ -213,7 +225,9 @@ findings:
     beside vault_entries; vendor has no key.
 
     '
-  status: open
+  status: fix-proposed
+  fix_commit: 5b089bb
+  test: 'tests/test_rbac.py::test_cli_init_key_writes_mode_0600_and_restores'
   found_by: delta01-audit
   found_at: '2026-12-04'
 - id: Q-011
@@ -231,7 +245,9 @@ findings:
     B12 now covers the image digest.
 
     '
-  status: open
+  status: fix-proposed
+  fix_commit: ac3ab84
+  test: 'tests/test_pinning.py::test_compose_judge_uses_the_locked_digest_and_grammar'
   found_by: delta01-audit
   found_at: '2026-12-04'
 - id: Q-012
@@ -249,7 +265,9 @@ findings:
     the report". policy.py DEFAULT has no such key and load() validates nothing.
 
     '
-  status: open
+  status: fix-proposed
+  fix_commit: 50aaaf5
+  test: 'tests/test_intake.py + pipeline.build_findings overflow flag (grey-zone over 500 flagged needs_review, counted in IntakeReport.judge_calls)'
   found_by: delta01-audit
   found_at: '2026-12-04'
 - id: Q-013
@@ -321,7 +339,9 @@ findings:
     scan fails loudly, never silently falls back"; KEV-missed items rank P1 instead of P0).
 
     '
-  status: open
+  status: fix-proposed
+  fix_commit: dd35cd2
+  test: 'tests/test_offline.py::test_kev_load_fails_loudly_on_missing_mirror'
   found_by: delta01-audit
   found_at: '2026-12-04'
 - id: Q-017
@@ -345,7 +365,9 @@ findings:
     drops the other branch''s action; cli.py --policy hits this on every scan.
 
     '
-  status: open
+  status: fix-proposed
+  fix_commit: 8e2010e
+  test: 'tests/test_core.py::test_policy_partial_file_does_not_crash_and_unknown_action_raises'
   found_by: delta01-audit
   found_at: '2026-12-04'
 - id: Q-018
