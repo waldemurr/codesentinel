@@ -1,0 +1,56 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.python-version
+
+# --- Test / tooling caches ---
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+
+# --- Pinned scanner binaries (fetched by scripts/fetch_tools.py, verified via tools.lock.yaml) ---
+/bin/
+
+# --- Local judge model (downloaded yourself; check the license) ---
+/models/
+*.gguf
+
+# --- Scan output & benchmark results (regenerable; baselines are committed) ---
+/out/
+/tmp/
+bench/results/
+
+# --- Downloaded public datasets (CredData etc., via scripts/fetch_creddata.sh) ---
+/data/
+
+# --- Vault: never commit the redaction DB or key material ---
+*.vault
+*.vault-*
+vault.db
+vault.sqlite3
+*.sqlite3
+*.sqlite
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.pfx
+id_rsa*
+
+# --- Editor / OS ---
+.idea/
+.vscode/
+*.swp
+.DS_Store

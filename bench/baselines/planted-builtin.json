@@ -1,0 +1,20 @@
+{
+  "decoys": 13,
+  "fn": 6,
+  "fp": 6,
+  "fp_per_1k_files": 98.36065573770492,
+  "n_files": 61,
+  "pre_precision": 0.8181818181818182,
+  "pre_recall": 0.8571428571428571,
+  "precision": 0.8571428571428571,
+  "recall": 0.8571428571428571,
+  "recall_aws_key": 1.0,
+  "recall_base64_wrapped": 0.0,
+  "recall_generic_password": 1.0,
+  "recall_github_valid": 1.0,
+  "recall_pem_key": 1.0,
+  "recall_slack_bot": 1.0,
+  "recall_stripe_live": 1.0,
+  "scanner": "builtin",
+  "tp": 36
+}

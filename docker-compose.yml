@@ -1,0 +1,9 @@
+# Local judge: llama.cpp server with a GGUF model you download yourself (check the model license).
+# Put the file in ./models and set MODEL. CPU-only is fine for the pilot; expect seconds per call.
+services:
+  judge:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    command: ["-m", "/models/${MODEL:-judge.gguf}", "--host", "0.0.0.0", "--port", "8080", "-c", "4096", "--parallel", "2"]
+    volumes: ["./models:/models:ro"]
+    ports: ["127.0.0.1:8080:8080"]
+    network_mode: bridge

@@ -1,0 +1,15 @@
+# Fill in exact versions and release-asset URLs on day 1, then run: python scripts/fetch_tools.py --record
+# Binary hashes depend on OS/arch: keep one lock file per platform (tools.lock.linux-amd64.yaml, ...) if needed.
+tools:
+  betterleaks:
+    version: "PIN_ME"
+    url: "https://github.com/ORG/REPO/releases/download/vX.Y.Z/ASSET"   # fill from the project's releases page
+    sha256: ""
+  gitleaks:
+    version: "PIN_ME"
+    url: "https://github.com/ORG/REPO/releases/download/vX.Y.Z/ASSET"
+    sha256: ""
+  osv-scanner:
+    version: "PIN_ME"
+    url: "https://github.com/ORG/REPO/releases/download/vX.Y.Z/ASSET"
+    sha256: ""

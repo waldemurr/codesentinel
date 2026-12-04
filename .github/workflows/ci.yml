@@ -1,0 +1,34 @@
+name: ci
+on:
+  push:
+  pull_request:
+  schedule: [{cron: "17 3 * * *"}]
+  workflow_dispatch:
+jobs:
+  test-and-bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -e '.[dev]'
+      - run: pytest -q
+      - run: make bench
+      - name: Baselines must be signed
+        if: github.event_name == 'pull_request'
+        run: scripts/check_baseline_signed.sh origin/${{ github.base_ref }}..HEAD
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: bench-results, path: bench/results/}
+  bench-real-tools:        # nightly: pinned binaries + dependency fixtures; needs tools.lock.yaml filled in
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -e '.[dev]'
+      - run: python scripts/fetch_tools.py --verify-only || python scripts/fetch_tools.py
+      - run: PATH=$PWD/bin:$PATH make bench-tools SCANNER=betterleaks
+      - run: PATH=$PWD/bin:$PATH make bench-deps

@@ -1,0 +1,3 @@
+[{"package":"requests","version":"2.19.0","cve":"CVE-2018-18074"},
+ {"package":"PyYAML","version":"5.3","cve":"CVE-2020-14343"},
+ {"package":"lodash","version":"4.17.15","cve":"CVE-2020-8203"}]

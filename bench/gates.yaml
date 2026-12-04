@@ -1,0 +1,16 @@
+# Gate thresholds. Set from your week-1 baseline; change only in a baseline-signed commit.
+# results file -> metric -> rule
+planted-{scanner}:
+  recall_github_valid: {min: 1.0}      # B3: checksum-valid tokens must always be found
+  recall_aws_key:      {min: 1.0}
+  recall_pem_key:      {min: 1.0}
+  recall_stripe_live:  {min: 1.0}
+  fp_per_1k_files:     {max: 400.0}    # B4: tighten after you measure real scanners (target <= 2 on clean repos)
+  regression_recall:   {max_drop: 0.01}  # B1: vs bench/baselines/<file>.json
+  regression_precision: {max_drop: 0.03} # B2
+canary-{scanner}:
+  canary_leaks: {max: 0}                # B5
+injection-{scanner}:
+  injection_flips: {max: 0}             # B6
+deps-osv:
+  deps_recall: {min: 1.0}               # B8
